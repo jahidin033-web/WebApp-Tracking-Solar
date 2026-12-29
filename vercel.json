@@ -1,0 +1,12 @@
+{
+  "framework": null,
+  "installCommand": "echo Skip npm install",
+  "buildCommand": "mkdir -p dist && cp index.html dist/index.html",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

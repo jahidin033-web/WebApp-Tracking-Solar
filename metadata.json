@@ -1,0 +1,6 @@
+{
+  "name": "SolarTrack Pro",
+  "description": "Aplikasi web manajemen solar (BBM) proyek terintegrasi Google Spreadsheet Apps Script Web App API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
