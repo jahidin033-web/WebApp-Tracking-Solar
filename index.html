@@ -865,7 +865,7 @@
                 </div>
                 <div class="sm:col-span-2">
                   <label for="newUnitFcr" class="block text-[11px] font-medium text-slate-600 mb-1">Standar FCR (Liter / HM) <span class="text-slate-400 font-normal">(opsional, untuk kontrol boros)</span></label>
-                  <input id="newUnitFcr" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Contoh: 18.0 (Excavator PC200)" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                  <input id="newUnitFcr" type="number" step="any" min="0" inputmode="decimal" placeholder="Contoh: 18.0 (Excavator PC200)" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
                 </div>
               </div>
               <button type="submit" class="w-full h-10 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
@@ -1074,7 +1074,7 @@ function readMasterData() {
         merk: String(uVals[i][1] || '').trim(),
         ket: String(uVals[i][2] || '').trim(),
         tahun: String(uVals[i][3] || '').trim(),
-        fcrTarget: Number(uVals[i][4]) || 0
+        fcrTarget: parseFloat(String(uVals[i][4] || '').replace(',', '.')) || 0
       });
     }
   }
@@ -1763,6 +1763,12 @@ function doPost(e) {
       { type: 'Genset 250 kVA', merk: 'Cummins', ket: 'Workshop', tahun: '2021', fcrTarget: 22 }
     ];
 
+    function parseDecimalValue(val) {
+      if (val == null || val === '') return 0;
+      const num = parseFloat(String(val).trim().replace(',', '.'));
+      return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : 0;
+    }
+
     function normalizeUnit(item) {
       if (!item) return null;
       if (typeof item === 'string') {
@@ -1772,14 +1778,47 @@ function doPost(e) {
       }
       const type = String(item.type || item.nama || '').trim();
       if (!type) return null;
-      const rawFcr = Number(item.fcrTarget ?? item.fcr_standar ?? item.fcrStandar ?? item.standarFcr ?? 0);
+      const rawFcr = item.fcrTarget ?? item.fcr_standar ?? item.fcrStandar ?? item.standarFcr ?? 0;
       return {
         type: type,
         merk: String(item.merk || '').trim(),
         ket: String(item.ket || item.keterangan || '').trim(),
         tahun: String(item.tahun || '').trim(),
-        fcrTarget: Number.isFinite(rawFcr) && rawFcr > 0 ? Math.round(rawFcr * 100) / 100 : 0
+        fcrTarget: parseDecimalValue(rawFcr)
       };
+    }
+
+    function unitHasFcrField(raw) {
+      if (!raw || typeof raw !== 'object') return false;
+      return (
+        Object.prototype.hasOwnProperty.call(raw, 'fcrTarget') ||
+        Object.prototype.hasOwnProperty.call(raw, 'fcr_standar') ||
+        Object.prototype.hasOwnProperty.call(raw, 'fcrStandar') ||
+        Object.prototype.hasOwnProperty.call(raw, 'standarFcr')
+      );
+    }
+
+    function mergeSheetUnitsWithLocal(rawUnits, localUnits) {
+      const localByLabel = new Map();
+      const localByType = new Map();
+      (Array.isArray(localUnits) ? localUnits : []).forEach((lu) => {
+        const norm = normalizeUnit(lu);
+        if (!norm || !norm.fcrTarget) return;
+        localByLabel.set(getUnitLabel(norm).toLowerCase(), norm.fcrTarget);
+        localByType.set(norm.type.toLowerCase(), norm.fcrTarget);
+      });
+
+      return rawUnits.map((raw) => {
+        const norm = normalizeUnit(raw);
+        if (!norm) return null;
+        if (!unitHasFcrField(raw)) {
+          // Script Apps Script lama (4 kolom) belum mengirim kolom FCR_Standar — pertahankan nilai lokal
+          const labelKey = getUnitLabel(norm).toLowerCase();
+          const savedFcr = localByLabel.get(labelKey) || localByType.get(norm.type.toLowerCase()) || 0;
+          if (savedFcr > 0) norm.fcrTarget = savedFcr;
+        }
+        return norm;
+      }).filter(Boolean);
     }
 
     function getUnitLabel(item) {
@@ -3815,12 +3854,11 @@ function doPost(e) {
 
           if (json.unitsInitialized === true && Array.isArray(json.units)) {
             sheetMasterInitialized.units = true;
-            state.units = json.units.map(normalizeUnit).filter(Boolean);
+            state.units = mergeSheetUnitsWithLocal(json.units, state.units);
             localStorage.setItem(KEYS.UNITS, JSON.stringify(state.units));
           } else if (Array.isArray(json.units) && json.units.length > 0) {
             sheetMasterInitialized.units = true;
-            const normUnits = json.units.map(normalizeUnit).filter(Boolean);
-            state.units = normUnits;
+            state.units = mergeSheetUnitsWithLocal(json.units, state.units);
             localStorage.setItem(KEYS.UNITS, JSON.stringify(state.units));
           }
         }
@@ -5744,7 +5782,7 @@ function doPost(e) {
                         '</div>' +
                         '<div class="sm:col-span-2">' +
                           '<label for="editUnitFcr_' + idx + '" class="block text-[10px] font-semibold text-slate-600 mb-0.5">Standar FCR (L/HM)</label>' +
-                          '<input id="editUnitFcr_' + idx + '" type="number" step="0.1" min="0" inputmode="decimal" value="' + escapeHtml(u.fcrTarget > 0 ? String(u.fcrTarget) : '') + '" placeholder="Contoh: 18.0" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />' +
+                          '<input id="editUnitFcr_' + idx + '" type="number" step="any" min="0" inputmode="decimal" value="' + escapeHtml(u.fcrTarget > 0 ? String(u.fcrTarget) : '') + '" placeholder="Contoh: 18.0" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />' +
                         '</div>' +
                       '</div>' +
                       '<div class="flex items-center gap-2 justify-end">' +
@@ -5836,8 +5874,7 @@ function doPost(e) {
       const merkVal = ((document.getElementById('editUnitMerk_' + idx) || {}).value || '').trim();
       const ketVal = ((document.getElementById('editUnitKet_' + idx) || {}).value || '').trim();
       const tahunVal = ((document.getElementById('editUnitTahun_' + idx) || {}).value || '').trim();
-      const fcrRaw = parseFloat((document.getElementById('editUnitFcr_' + idx) || {}).value || '');
-      const fcrVal = Number.isFinite(fcrRaw) && fcrRaw > 0 ? Math.round(fcrRaw * 100) / 100 : 0;
+      const fcrVal = parseDecimalValue((document.getElementById('editUnitFcr_' + idx) || {}).value || '');
       if (!typeVal) return showToast('Type alat berat tidak boleh kosong.', 'warning');
       const nextUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal, fcrTarget: fcrVal };
       const nextLabel = getUnitLabel(nextUnit).toLowerCase();
@@ -5895,8 +5932,7 @@ function doPost(e) {
       const merkVal = (merkEl ? merkEl.value : '').trim();
       const ketVal = (ketEl ? ketEl.value : '').trim();
       const tahunVal = (tahunEl ? tahunEl.value : '').trim();
-      const fcrRaw = parseFloat((fcrEl ? fcrEl.value : '') || '');
-      const fcrVal = Number.isFinite(fcrRaw) && fcrRaw > 0 ? Math.round(fcrRaw * 100) / 100 : 0;
+      const fcrVal = parseDecimalValue((fcrEl ? fcrEl.value : '') || '');
       if (!typeVal) return showToast('Type alat berat wajib diisi.', 'warning');
       const newUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal, fcrTarget: fcrVal };
       const newLabel = getUnitLabel(newUnit);
@@ -6008,13 +6044,16 @@ function doPost(e) {
       }
 
       // Sinkron otomatis saat tab kembali aktif atau setiap 45 detik (saat terhubung Google Sheets)
+      function isEditingMaster() {
+        return state.editingUnitIdx >= 0 || state.editingProjectIdx >= 0;
+      }
       document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'visible' && state.apiUrl && !state.isSubmitting) {
+        if (document.visibilityState === 'visible' && state.apiUrl && !state.isSubmitting && !isEditingMaster()) {
           fetchDataFromSheet({ silent: true });
         }
       });
       setInterval(function () {
-        if (document.visibilityState !== 'visible' || !state.apiUrl || state.isSubmitting || state.isSyncing) return;
+        if (document.visibilityState !== 'visible' || !state.apiUrl || state.isSubmitting || state.isSyncing || isEditingMaster()) return;
         const anyModalOpen = ['cameraModal', 'pinModal', 'settingsModal', 'editTxModal'].some((id) => {
           const el = document.getElementById(id);
           return el && !el.classList.contains('hidden');
