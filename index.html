@@ -35,6 +35,9 @@
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
+  <!-- ExcelJS CDN (untuk ekspor laporan .xlsx siap cetak & lampiran permintaan solar) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+
   <style>
     body {
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -301,6 +304,7 @@
                   Hour Meter (HM / KM)
                 </label>
                 <input id="inputHm" type="number" step="any" min="0" inputmode="decimal" placeholder="Contoh: 4520.5" class="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                <div id="liveFcrHint" class="hidden mt-1.5 rounded-lg border px-2.5 py-2 text-[11px] leading-snug"></div>
               </div>
             </div>
 
@@ -562,47 +566,77 @@
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <select id="projectUnitFilter" onchange="setDashboardProjectFilter(this.value)" aria-label="Filter Proyek" class="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 max-w-[210px] sm:max-w-[250px]"></select>
-            <button type="button" onclick="exportProjectUnitCSV()" class="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <i class="fa-solid fa-file-csv text-[11px] text-amber-400" aria-hidden="true"></i>
-              <span>Rekap CSV</span>
+            <button type="button" onclick="exportExcelReport('dashboard')" class="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <i class="fa-solid fa-file-excel text-[11px] text-emerald-200" aria-hidden="true"></i>
+              <span>Laporan Excel</span>
             </button>
           </div>
         </div>
         <div id="projectUnitReportContainer" class="project-unit-grid grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
       </div>
 
-      <!-- Konsumsi Solar per HM Alat (L/HM) -->
+      <!-- Kontrol FCR Alat Berat (L/HM) -->
       <div class="card-pad bg-white border border-slate-200 rounded-xl p-4 sm:p-5 mb-6">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3">
           <div>
-            <h2 class="text-base font-semibold text-slate-900">Konsumsi Solar per HM Alat (L/HM)</h2>
-            <p id="unitHmSubtitle" class="text-xs text-slate-500">Rata-rata pemakaian liter per jam kerja alat (dihitung dari selisih HM antar pengisian)</p>
+            <h2 class="text-base font-semibold text-slate-900">Kontrol FCR Alat Berat (L/HM)</h2>
+            <p id="unitHmSubtitle" class="text-xs text-slate-500">Perbandingan pemakaian aktual (L/HM) terhadap Standar FCR untuk mendeteksi boros &amp; anomali HM</p>
           </div>
           <span id="unitHmCountLabel" class="text-xs text-slate-500 tabular-nums whitespace-nowrap shrink-0">0 alat</span>
         </div>
+
+        <!-- Filter Tanggal Khusus FCR -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5 p-2.5 mb-3.5 rounded-lg bg-slate-50 border border-slate-200">
+          <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Periode Cepat FCR">
+            <button type="button" data-fcr-preset="ALL" onclick="setFcrDatePreset('ALL')" class="fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap">Semua</button>
+            <button type="button" data-fcr-preset="7D" onclick="setFcrDatePreset('7D')" class="fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap">7 Hari</button>
+            <button type="button" data-fcr-preset="30D" onclick="setFcrDatePreset('30D')" class="fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap">30 Hari</button>
+            <button type="button" data-fcr-preset="MONTH" onclick="setFcrDatePreset('MONTH')" class="fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap">Bulan Ini</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <label for="fcrDateFrom" class="text-[11px] font-medium text-slate-500">Dari</label>
+              <input id="fcrDateFrom" type="date" onchange="onFcrDateChange()" class="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div class="flex items-center gap-1.5">
+              <label for="fcrDateTo" class="text-[11px] font-medium text-slate-500">s/d</label>
+              <input id="fcrDateTo" type="date" onchange="onFcrDateChange()" class="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+        </div>
+
+        <div id="fcrSummaryBar" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3.5"></div>
 
         <div id="unitHmChartWrap" class="hidden relative w-full mb-4">
           <canvas id="unitHmChart"></canvas>
         </div>
         <div id="unitHmEmpty" class="hidden py-5 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg mb-3">
-          Belum cukup data HM (butuh minimal 2 catatan HM berbeda per alat untuk menghitung L/HM).
+          Belum cukup data HM pada periode ini (butuh minimal 2 catatan HM berbeda per alat untuk menghitung FCR / L/HM).
         </div>
 
         <div class="overflow-x-auto border border-slate-200 rounded-lg">
-          <table class="w-full text-left border-collapse min-w-[640px]">
+          <table class="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                 <th class="py-2.5 px-3">Alat / Unit</th>
                 <th class="py-2.5 px-3 text-right">Rentang HM</th>
                 <th class="py-2.5 px-3 text-right">Total &Delta;HM</th>
                 <th class="py-2.5 px-3 text-right">Solar Terhitung</th>
-                <th class="py-2.5 px-3 text-right">Konsumsi / HM</th>
-                <th class="py-2.5 px-3 text-center">Catatan</th>
+                <th class="py-2.5 px-3 text-right">FCR Aktual</th>
+                <th class="py-2.5 px-3 text-right">Standar FCR</th>
+                <th class="py-2.5 px-3 text-right">Selisih vs Standar</th>
+                <th class="py-2.5 px-3 text-center">Status FCR</th>
               </tr>
             </thead>
             <tbody id="unitHmTableBody" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
           </table>
         </div>
+        <p class="text-[11px] text-slate-400 mt-2.5">
+          Ambang kontrol: <span class="text-emerald-700 font-medium">Normal (&le; standar)</span> &middot;
+          <span class="text-amber-700 font-medium">Waspada (&gt;0% s/d +10%)</span> &middot;
+          <span class="text-rose-700 font-medium">Boros (&gt; +10%)</span>.
+          Atur <strong>Standar FCR</strong> per unit di menu <strong>Proyek &amp; Alat</strong>. Filter tanggal hanya berlaku untuk perhitungan FCR &amp; tidak mengubah sisa stok tangki.
+        </p>
       </div>
 
       <!-- Charts Grid -->
@@ -685,9 +719,9 @@
             <i id="syncIconHistory" class="fa-solid fa-arrows-rotate text-xs" aria-hidden="true"></i>
             <span>Sinkronisasi</span>
           </button>
-          <button type="button" onclick="exportCSV()" class="h-10 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
-            <i class="fa-solid fa-file-csv text-xs text-amber-400" aria-hidden="true"></i>
-            <span>Export CSV</span>
+          <button type="button" onclick="exportExcelReport('history')" class="h-10 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-file-excel text-xs text-emerald-200" aria-hidden="true"></i>
+            <span>Laporan Excel (.xlsx)</span>
           </button>
         </div>
       </div>
@@ -828,6 +862,10 @@
                 <div>
                   <label for="newUnitTahun" class="block text-[11px] font-medium text-slate-600 mb-1">Tahun</label>
                   <input id="newUnitTahun" type="text" inputmode="numeric" maxlength="4" placeholder="Contoh: 2022" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label for="newUnitFcr" class="block text-[11px] font-medium text-slate-600 mb-1">Standar FCR (Liter / HM) <span class="text-slate-400 font-normal">(opsional, untuk kontrol boros)</span></label>
+                  <input id="newUnitFcr" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Contoh: 18.0 (Excavator PC200)" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
                 </div>
               </div>
               <button type="submit" class="w-full h-10 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
@@ -1035,7 +1073,8 @@ function readMasterData() {
         type: type,
         merk: String(uVals[i][1] || '').trim(),
         ket: String(uVals[i][2] || '').trim(),
-        tahun: String(uVals[i][3] || '').trim()
+        tahun: String(uVals[i][3] || '').trim(),
+        fcrTarget: Number(uVals[i][4]) || 0
       });
     }
   }
@@ -1166,25 +1205,26 @@ function doPost(e) {
     }
 
     if (body.action === 'saveUnits') {
-      const uSheet = getOrCreateSheet(UNITS_SHEET, ['Type', 'Merk', 'Ket_Lain', 'Tahun']);
+      const uSheet = getOrCreateSheet(UNITS_SHEET, ['Type', 'Merk', 'Ket_Lain', 'Tahun', 'FCR_Standar']);
       uSheet.clearContents();
-      const rows = [['Type', 'Merk', 'Ket_Lain', 'Tahun']];
+      const rows = [['Type', 'Merk', 'Ket_Lain', 'Tahun', 'FCR_Standar']];
       const list = Array.isArray(body.units) ? body.units : [];
       for (let i = 0; i &lt; list.length; i++) {
         const u = list[i];
         if (typeof u === 'string') {
-          if (u.trim()) rows.push([u.trim(), '', '', '']);
+          if (u.trim()) rows.push([u.trim(), '', '', '', '']);
         } else if (u &amp;&amp; String(u.type || '').trim()) {
           rows.push([
             String(u.type || '').trim(),
             String(u.merk || '').trim(),
             String(u.ket || '').trim(),
-            String(u.tahun || '').trim()
+            String(u.tahun || '').trim(),
+            Number(u.fcrTarget) &gt; 0 ? Number(u.fcrTarget) : ''
           ]);
         }
       }
-      uSheet.getRange(1, 1, rows.length, 4).setValues(rows);
-      uSheet.getRange(1, 1, 1, 4).setFontWeight('bold');
+      uSheet.getRange(1, 1, rows.length, 5).setValues(rows);
+      uSheet.getRange(1, 1, 1, 5).setFontWeight('bold');
       return ContentService
         .createTextOutput(JSON.stringify({ status: 'success', message: 'Master alat tersimpan' }))
         .setMimeType(ContentService.MimeType.JSON);
@@ -1713,14 +1753,14 @@ function doPost(e) {
     ];
 
     const DEFAULT_UNITS = [
-      { type: 'Excavator PC200-01', merk: 'Komatsu', ket: 'Bucket 0.8 m3', tahun: '2021' },
-      { type: 'Excavator PC200-02', merk: 'Komatsu', ket: 'Loading Crusher', tahun: '2022' },
-      { type: 'Bulldozer D65P-01', merk: 'Komatsu', ket: 'Blade Standard', tahun: '2020' },
-      { type: 'Dump Truck Hino 500-01', merk: 'Hino', ket: 'Index 24 m3', tahun: '2021' },
-      { type: 'Dump Truck Hino 500-02', merk: 'Hino', ket: 'Index 24 m3', tahun: '2022' },
-      { type: 'Wheel Loader WA380', merk: 'Komatsu', ket: 'Yard & Stockpile', tahun: '2020' },
-      { type: 'Vibro Roller BW211', merk: 'Bomag', ket: 'Compactor', tahun: '2019' },
-      { type: 'Genset 250 kVA', merk: 'Cummins', ket: 'Workshop', tahun: '2021' }
+      { type: 'Excavator PC200-01', merk: 'Komatsu', ket: 'Bucket 0.8 m3', tahun: '2021', fcrTarget: 18 },
+      { type: 'Excavator PC200-02', merk: 'Komatsu', ket: 'Loading Crusher', tahun: '2022', fcrTarget: 18 },
+      { type: 'Bulldozer D65P-01', merk: 'Komatsu', ket: 'Blade Standard', tahun: '2020', fcrTarget: 16 },
+      { type: 'Dump Truck Hino 500-01', merk: 'Hino', ket: 'Index 24 m3', tahun: '2021', fcrTarget: 12 },
+      { type: 'Dump Truck Hino 500-02', merk: 'Hino', ket: 'Index 24 m3', tahun: '2022', fcrTarget: 12 },
+      { type: 'Wheel Loader WA380', merk: 'Komatsu', ket: 'Yard & Stockpile', tahun: '2020', fcrTarget: 14 },
+      { type: 'Vibro Roller BW211', merk: 'Bomag', ket: 'Compactor', tahun: '2019', fcrTarget: 10 },
+      { type: 'Genset 250 kVA', merk: 'Cummins', ket: 'Workshop', tahun: '2021', fcrTarget: 22 }
     ];
 
     function normalizeUnit(item) {
@@ -1728,15 +1768,17 @@ function doPost(e) {
       if (typeof item === 'string') {
         const name = item.trim();
         if (!name) return null;
-        return { type: name, merk: '', ket: '', tahun: '' };
+        return { type: name, merk: '', ket: '', tahun: '', fcrTarget: 0 };
       }
       const type = String(item.type || item.nama || '').trim();
       if (!type) return null;
+      const rawFcr = Number(item.fcrTarget ?? item.fcr_standar ?? item.fcrStandar ?? item.standarFcr ?? 0);
       return {
         type: type,
         merk: String(item.merk || '').trim(),
         ket: String(item.ket || item.keterangan || '').trim(),
-        tahun: String(item.tahun || '').trim()
+        tahun: String(item.tahun || '').trim(),
+        fcrTarget: Number.isFinite(rawFcr) && rawFcr > 0 ? Math.round(rawFcr * 100) / 100 : 0
       };
     }
 
@@ -1745,6 +1787,65 @@ function doPost(e) {
       if (!obj) return '';
       const base = [obj.type, obj.merk, obj.ket].filter(Boolean).join(' ');
       return obj.tahun ? base + ' (' + obj.tahun + ')' : base;
+    }
+
+    function getUnitFcrTarget(unitName) {
+      const q = String(unitName || '').trim().toLowerCase();
+      if (!q) return 0;
+      for (let i = 0; i < state.units.length; i++) {
+        const u = normalizeUnit(state.units[i]);
+        if (!u) continue;
+        if (getUnitLabel(u).toLowerCase() === q) return u.fcrTarget || 0;
+      }
+      for (let i = 0; i < state.units.length; i++) {
+        const u = normalizeUnit(state.units[i]);
+        if (!u) continue;
+        if (u.type.toLowerCase() === q || q.startsWith(u.type.toLowerCase())) {
+          return u.fcrTarget || 0;
+        }
+      }
+      return 0;
+    }
+
+    function getLastHmEntryForUnit(unitName) {
+      const q = String(unitName || '').trim().toLowerCase();
+      if (!q) return null;
+      const entries = [];
+      state.transactions.forEach((tx) => {
+        if (String(tx.jenis || '').toUpperCase() !== 'KELUAR') return;
+        if (String(tx.unit || '').trim().toLowerCase() !== q) return;
+        const hm = Number(tx.hm) || 0;
+        if (hm <= 0) return;
+        entries.push({
+          hm: hm,
+          tanggal: String(tx.tanggal || ''),
+          jam: String(tx.jam || '00:00:00'),
+          key: String(tx.tanggal || '') + ' ' + String(tx.jam || '00:00:00')
+        });
+      });
+      if (entries.length === 0) return null;
+      entries.sort((a, b) => (a.key > b.key ? -1 : a.key < b.key ? 1 : b.hm - a.hm));
+      return entries[0];
+    }
+
+    function evaluateFcrStatus(actualFcr, targetFcr, hasAnomaly) {
+      if (hasAnomaly) {
+        return { code: 'anomali', label: 'Anomali HM', cls: 'bg-rose-100 text-rose-800 border-rose-200', color: '#be123c' };
+      }
+      if (actualFcr == null || !Number.isFinite(actualFcr)) {
+        return { code: 'pending', label: 'Min. 2 data HM', cls: 'bg-amber-50 text-amber-700 border-amber-200', color: '#64748b' };
+      }
+      if (!targetFcr || targetFcr <= 0) {
+        return { code: 'no_target', label: 'Belum Standar', cls: 'bg-slate-100 text-slate-700 border-slate-200', color: '#475569' };
+      }
+      const pct = ((actualFcr - targetFcr) / targetFcr) * 100;
+      if (pct <= 0) {
+        return { code: 'normal', label: 'Normal / Irit', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', color: '#059669' };
+      }
+      if (pct <= 10) {
+        return { code: 'waspada', label: 'Waspada', cls: 'bg-amber-50 text-amber-700 border-amber-200', color: '#f59e0b' };
+      }
+      return { code: 'boros', label: 'Boros', cls: 'bg-rose-50 text-rose-700 border-rose-200', color: '#e11d48' };
     }
 
     // Opsional: tempel URL Web App /exec di sini sebelum upload ke Vercel agar link Vercel langsung otomatis tersambung
@@ -1769,6 +1870,9 @@ function doPost(e) {
       historyFilter: 'ALL',
       unitChartMode: 'bar',
       dashboardProjectFilter: 'ALL',
+      fcrPreset: 'ALL',
+      fcrDateFrom: '',
+      fcrDateTo: '',
       viewMode: 'desktop',
       userRole: 'field',
       isAdmin: false,
@@ -3335,6 +3439,68 @@ function doPost(e) {
           sFoto.className = 'font-medium text-rose-600 tabular-nums';
         }
       }
+      updateLiveFcrHint(unitName, vol);
+    }
+
+    function updateLiveFcrHint(unitName, vol) {
+      const box = document.getElementById('liveFcrHint');
+      if (!box) return;
+      if (state.txType !== 'KELUAR' || !unitName || unitName === '-' || unitName === 'Isi manual...') {
+        box.className = 'hidden mt-1.5 rounded-lg border px-2.5 py-2 text-[11px] leading-snug';
+        box.innerHTML = '';
+        return;
+      }
+
+      const lastEntry = getLastHmEntryForUnit(unitName);
+      const target = getUnitFcrTarget(unitName);
+      const hmRaw = (document.getElementById('inputHm') || {}).value || '';
+      const hmVal = hmRaw !== '' ? parseFloat(hmRaw) : 0;
+
+      if (!lastEntry) {
+        const targetInfo = target > 0 ? ' &middot; Standar FCR: <strong>' + formatNumber(target, 1) + ' L/HM</strong>' : '';
+        box.className = 'mt-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 px-2.5 py-2 text-[11px] leading-snug';
+        box.innerHTML = 'Belum ada riwayat HM sebelumnya untuk unit ini' + targetInfo + '.';
+        return;
+      }
+
+      const baseInfo = 'HM terakhir: <strong class="tabular-nums">' + formatNumber(lastEntry.hm, 1) + '</strong> (' + escapeHtml(lastEntry.tanggal) + ')' +
+        (target > 0 ? ' &middot; Standar: <strong class="tabular-nums">' + formatNumber(target, 1) + ' L/HM</strong>' : '');
+
+      if (!hmVal || hmVal <= 0) {
+        box.className = 'mt-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 px-2.5 py-2 text-[11px] leading-snug';
+        box.innerHTML = baseInfo;
+        return;
+      }
+
+      if (hmVal <= lastEntry.hm) {
+        box.className = 'mt-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 px-2.5 py-2 text-[11px] leading-snug';
+        box.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i><strong>Peringatan HM:</strong> Input HM (' + formatNumber(hmVal, 1) + ') &le; HM terakhir (' + formatNumber(lastEntry.hm, 1) + '). Pastikan angka HM benar / tidak salah ketik.';
+        return;
+      }
+
+      const deltaHm = Math.round((hmVal - lastEntry.hm) * 100) / 100;
+      if (vol > 0) {
+        const estFcr = vol / deltaHm;
+        const status = evaluateFcrStatus(estFcr, target, false);
+        let boxStyle = 'border-slate-200 bg-slate-50 text-slate-700';
+        let detail = '';
+        if (target > 0) {
+          const devPct = ((estFcr - target) / target) * 100;
+          const overL = (estFcr - target) * deltaHm;
+          const sign = devPct > 0 ? '+' : '';
+          detail = ' (' + sign + formatNumber(devPct, 1) + '% vs standar' +
+            (overL > 0.1 ? ', lebih ' + formatNumber(overL, 1) + ' L' : '') + ')';
+          if (status.code === 'normal') boxStyle = 'border-emerald-300 bg-emerald-50 text-emerald-800';
+          else if (status.code === 'waspada') boxStyle = 'border-amber-300 bg-amber-50 text-amber-800';
+          else if (status.code === 'boros') boxStyle = 'border-rose-300 bg-rose-50 text-rose-800';
+        }
+        box.className = 'mt-1.5 rounded-lg border px-2.5 py-2 text-[11px] leading-snug ' + boxStyle;
+        box.innerHTML = '<div>&Delta;HM: <strong class="tabular-nums">' + formatNumber(deltaHm, 1) + '</strong> &middot; Est. FCR: <strong class="tabular-nums">' + formatNumber(estFcr, 2) + ' L/HM</strong> &middot; <strong>' + status.label + '</strong>' + detail + '</div>' +
+          '<div class="opacity-80 mt-0.5">' + baseInfo + '</div>';
+      } else {
+        box.className = 'mt-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 px-2.5 py-2 text-[11px] leading-snug';
+        box.innerHTML = '&Delta;HM: <strong class="tabular-nums">' + formatNumber(deltaHm, 1) + '</strong> &middot; ' + baseInfo;
+      }
     }
 
     function resetFuelForm() {
@@ -3443,6 +3609,29 @@ function doPost(e) {
           state.transactions.push(payload);
           localStorage.setItem(KEYS.DEMO_DATA, JSON.stringify(state.transactions));
           showToast('Tersimpan di Mode Demo (Lokal).', 'success');
+        }
+
+        // Cek peringatan FCR / anomali HM setelah simpan
+        if (!isMasuk && hm > 0) {
+          const prevEntries = state.transactions
+            .filter((t) => t !== payload && String(t.jenis || '').toUpperCase() === 'KELUAR' && String(t.unit || '').trim().toLowerCase() === unit.toLowerCase() && (Number(t.hm) || 0) > 0)
+            .sort((a, b) => {
+              const ka = String(a.tanggal || '') + ' ' + String(a.jam || '00:00:00');
+              const kb = String(b.tanggal || '') + ' ' + String(b.jam || '00:00:00');
+              return ka > kb ? -1 : ka < kb ? 1 : (Number(b.hm) - Number(a.hm));
+            });
+          if (prevEntries.length > 0) {
+            const lastHmVal = Number(prevEntries[0].hm) || 0;
+            const targetVal = getUnitFcrTarget(unit);
+            if (hm <= lastHmVal) {
+              showToast('Perhatian: HM ' + unit + ' (' + formatNumber(hm, 1) + ') <= HM sebelumnya (' + formatNumber(lastHmVal, 1) + '). Dicek sebagai anomali.', 'warning');
+            } else if (targetVal > 0) {
+              const fcrNow = volume / (hm - lastHmVal);
+              if (fcrNow > targetVal * 1.1) {
+                showToast('Peringatan FCR Boros: ' + unit + ' ' + formatNumber(fcrNow, 2) + ' L/HM (standar ' + formatNumber(targetVal, 1) + ').', 'warning');
+              }
+            }
+          }
         }
 
         resetFuelForm();
@@ -3872,13 +4061,61 @@ function doPost(e) {
       projectUnitChartInstances = [];
     }
 
-    function computeUnitHmEfficiency() {
-      const filterProj = state.dashboardProjectFilter;
+    function formatDateOffsetISO(daysBack) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - daysBack);
+      return (
+        dt.getFullYear() + '-' +
+        String(dt.getMonth() + 1).padStart(2, '0') + '-' +
+        String(dt.getDate()).padStart(2, '0')
+      );
+    }
+
+    function setFcrDatePreset(preset) {
+      state.fcrPreset = preset || 'ALL';
+      const today = getTodayISO();
+      if (preset === 'ALL') {
+        state.fcrDateFrom = '';
+        state.fcrDateTo = '';
+      } else if (preset === '7D') {
+        state.fcrDateFrom = formatDateOffsetISO(6);
+        state.fcrDateTo = today;
+      } else if (preset === '30D') {
+        state.fcrDateFrom = formatDateOffsetISO(29);
+        state.fcrDateTo = today;
+      } else if (preset === 'MONTH') {
+        const now = new Date();
+        state.fcrDateFrom = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-01';
+        state.fcrDateTo = today;
+      }
+      const fromEl = document.getElementById('fcrDateFrom');
+      const toEl = document.getElementById('fcrDateTo');
+      if (fromEl) fromEl.value = state.fcrDateFrom;
+      if (toEl) toEl.value = state.fcrDateTo;
+      renderUnitHmConsumption();
+    }
+
+    function onFcrDateChange() {
+      const fromEl = document.getElementById('fcrDateFrom');
+      const toEl = document.getElementById('fcrDateTo');
+      state.fcrDateFrom = (fromEl ? fromEl.value : '') || '';
+      state.fcrDateTo = (toEl ? toEl.value : '') || '';
+      state.fcrPreset = (!state.fcrDateFrom && !state.fcrDateTo) ? 'ALL' : 'CUSTOM';
+      renderUnitHmConsumption();
+    }
+
+    function computeUnitHmEfficiency(filterProjOverride, dateFromOverride, dateToOverride) {
+      const filterProj = filterProjOverride != null ? filterProjOverride : state.dashboardProjectFilter;
+      const dFrom = dateFromOverride !== undefined ? dateFromOverride : state.fcrDateFrom;
+      const dTo = dateToOverride !== undefined ? dateToOverride : state.fcrDateTo;
       const byUnit = new Map();
 
       state.transactions.forEach((tx) => {
         if (String(tx.jenis || '').toUpperCase() !== 'KELUAR') return;
         if (filterProj !== 'ALL' && String(tx.lokasi || '').trim() !== filterProj) return;
+        const tgl = String(tx.tanggal || '').slice(0, 10);
+        if (dFrom && tgl < dFrom) return;
+        if (dTo && tgl > dTo) return;
         const unitName = String(tx.unit || '').trim();
         const hm = Number(tx.hm) || 0;
         const vol = Number(tx.volume) || 0;
@@ -3887,6 +4124,8 @@ function doPost(e) {
         byUnit.get(unitName).push({
           hm: hm,
           vol: vol,
+          tanggal: String(tx.tanggal || ''),
+          jam: String(tx.jam || '00:00:00'),
           key: String(tx.tanggal || '') + ' ' + String(tx.jam || '00:00:00')
         });
       });
@@ -3896,33 +4135,63 @@ function doPost(e) {
         entries.sort((a, b) => (a.key > b.key ? 1 : a.key < b.key ? -1 : a.hm - b.hm));
         const minHm = entries[0].hm;
         const maxHm = entries[entries.length - 1].hm;
-        const deltaHm = Math.round((maxHm - minHm) * 100) / 100;
+        let hasAnomaly = false;
+        let deltaHm = 0;
         let literCounted = 0;
-        let literPerHm = null;
+        let validPairs = 0;
 
-        if (entries.length >= 2 && deltaHm > 0) {
+        if (entries.length >= 2) {
           for (let i = 1; i < entries.length; i++) {
-            literCounted += entries[i].vol;
+            const stepDelta = entries[i].hm - entries[i - 1].hm;
+            if (stepDelta <= 0) {
+              hasAnomaly = true;
+            } else {
+              deltaHm += stepDelta;
+              literCounted += entries[i].vol;
+              validPairs++;
+            }
           }
-          literCounted = Math.round(literCounted * 10) / 10;
-          literPerHm = Math.round((literCounted / deltaHm) * 100) / 100;
         }
+
+        deltaHm = Math.round(deltaHm * 100) / 100;
+        literCounted = Math.round(literCounted * 10) / 10;
+        const literPerHm = (validPairs > 0 && deltaHm > 0)
+          ? Math.round((literCounted / deltaHm) * 100) / 100
+          : null;
+
+        const fcrTarget = getUnitFcrTarget(unitName);
+        let deviationPct = null;
+        let overLiters = null;
+        if (literPerHm != null && fcrTarget > 0) {
+          deviationPct = Math.round((((literPerHm - fcrTarget) / fcrTarget) * 100) * 10) / 10;
+          overLiters = Math.round(((literPerHm - fcrTarget) * deltaHm) * 10) / 10;
+        }
+        const statusMeta = evaluateFcrStatus(literPerHm, fcrTarget, hasAnomaly);
 
         results.push({
           unit: unitName,
           count: entries.length,
+          validPairs: validPairs,
           minHm: minHm,
           maxHm: maxHm,
           deltaHm: deltaHm,
           literCounted: literCounted,
-          literPerHm: literPerHm
+          literPerHm: literPerHm,
+          fcrTarget: fcrTarget,
+          deviationPct: deviationPct,
+          overLiters: overLiters,
+          hasAnomaly: hasAnomaly,
+          status: statusMeta
         });
       });
 
+      const rank = { anomali: 0, boros: 1, waspada: 2, normal: 3, no_target: 4, pending: 5 };
       results.sort((a, b) => {
+        const ra = rank[a.status.code] != null ? rank[a.status.code] : 9;
+        const rb = rank[b.status.code] != null ? rank[b.status.code] : 9;
+        if (ra !== rb) return ra - rb;
+        if (a.deviationPct != null && b.deviationPct != null) return b.deviationPct - a.deviationPct;
         if (a.literPerHm != null && b.literPerHm != null) return b.literPerHm - a.literPerHm;
-        if (a.literPerHm != null) return -1;
-        if (b.literPerHm != null) return 1;
         return a.unit.localeCompare(b.unit);
       });
 
@@ -3932,44 +4201,105 @@ function doPost(e) {
     function renderUnitHmConsumption() {
       const subtitle = document.getElementById('unitHmSubtitle');
       const countLabel = document.getElementById('unitHmCountLabel');
+      const summaryBar = document.getElementById('fcrSummaryBar');
       const chartWrap = document.getElementById('unitHmChartWrap');
       const emptyBox = document.getElementById('unitHmEmpty');
       const tbody = document.getElementById('unitHmTableBody');
       if (!tbody) return;
 
+      document.querySelectorAll('.fcr-preset-btn').forEach((btn) => {
+        const p = btn.getAttribute('data-fcr-preset');
+        if (p === state.fcrPreset) {
+          btn.className = 'fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-semibold whitespace-nowrap bg-slate-900 text-white';
+        } else {
+          btn.className = 'fcr-preset-btn h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap bg-white border border-slate-200 text-slate-600 hover:bg-slate-100';
+        }
+      });
+
       if (subtitle) {
         const projText = state.dashboardProjectFilter === 'ALL' ? 'Semua Proyek' : state.dashboardProjectFilter;
-        subtitle.textContent = 'Rata-rata liter per jam kerja alat (L/HM) — ' + projText;
+        const dateText = (state.fcrDateFrom || state.fcrDateTo)
+          ? ' · Periode: ' + (state.fcrDateFrom || 'Awal') + ' s/d ' + (state.fcrDateTo || 'Sekarang')
+          : ' · Semua Tanggal';
+        subtitle.textContent = 'Perbandingan FCR aktual (L/HM) terhadap Standar FCR — ' + projText + dateText;
       }
 
       const rows = computeUnitHmEfficiency();
       const chartRows = rows.filter((r) => r.literPerHm != null && r.literPerHm > 0);
       if (countLabel) countLabel.textContent = rows.length + ' alat tercatat HM';
 
+      if (summaryBar) {
+        if (rows.length === 0) {
+          summaryBar.classList.add('hidden');
+          summaryBar.innerHTML = '';
+        } else {
+          const cntNormal = rows.filter((r) => r.status.code === 'normal').length;
+          const cntWaspada = rows.filter((r) => r.status.code === 'waspada').length;
+          const cntBoros = rows.filter((r) => r.status.code === 'boros').length;
+          const cntAnomali = rows.filter((r) => r.status.code === 'anomali').length;
+          const totalOver = Math.round(rows.reduce((sum, r) => sum + (r.overLiters && r.overLiters > 0 ? r.overLiters : 0), 0) * 10) / 10;
+
+          summaryBar.classList.remove('hidden');
+          summaryBar.innerHTML =
+            '<div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2">' +
+              '<p class="text-[11px] font-medium text-emerald-700">Normal / Irit</p>' +
+              '<p class="text-lg font-bold text-emerald-800 tabular-nums">' + cntNormal + ' <span class="text-xs font-normal">unit</span></p>' +
+            '</div>' +
+            '<div class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2">' +
+              '<p class="text-[11px] font-medium text-amber-700">Waspada (0–10%)</p>' +
+              '<p class="text-lg font-bold text-amber-800 tabular-nums">' + cntWaspada + ' <span class="text-xs font-normal">unit</span></p>' +
+            '</div>' +
+            '<div class="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2">' +
+              '<p class="text-[11px] font-medium text-rose-700">Boros / Anomali</p>' +
+              '<p class="text-lg font-bold text-rose-800 tabular-nums">' + (cntBoros + cntAnomali) + ' <span class="text-xs font-normal">unit</span></p>' +
+            '</div>' +
+            '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">' +
+              '<p class="text-[11px] font-medium text-slate-600">Est. Over-Konsumsi</p>' +
+              '<p class="text-lg font-bold tabular-nums ' + (totalOver > 0 ? 'text-rose-700' : 'text-slate-800') + '">' + formatNumber(totalOver, 1) + ' <span class="text-xs font-normal">L</span></p>' +
+              '<p class="text-[10px] text-slate-400 leading-tight mt-0.5">Total liter di atas standar</p>' +
+            '</div>';
+        }
+      }
+
       if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="py-6 px-3 text-center text-xs text-slate-500">Belum ada transaksi solar keluar dengan angka HM.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 px-3 text-center text-xs text-slate-500">Belum ada transaksi solar keluar dengan angka HM.</td></tr>';
       } else {
         tbody.innerHTML = rows.map((r) => {
           const hmRange = r.count >= 2 && r.deltaHm > 0
             ? formatNumber(r.minHm, 1) + ' &rarr; ' + formatNumber(r.maxHm, 1)
             : formatNumber(r.minHm, 1);
-          const deltaText = r.count >= 2 && r.deltaHm > 0 ? formatNumber(r.deltaHm, 1) + ' HM' : '-';
+          const deltaText = r.validPairs > 0 && r.deltaHm > 0 ? formatNumber(r.deltaHm, 1) + ' HM' : '-';
           const literText = r.literPerHm != null ? formatNumber(r.literCounted) + ' L' : '-';
           const effText = r.literPerHm != null
-            ? '<span class="font-bold text-slate-900">' + formatNumber(r.literPerHm, 2) + ' L/HM</span>'
+            ? '<span class="font-bold text-slate-900">' + formatNumber(r.literPerHm, 2) + '</span>'
             : '<span class="text-slate-400">-</span>';
-          const statusText = r.literPerHm != null
-            ? '<span class="text-[11px] font-medium text-emerald-700">' + r.count + ' data HM</span>'
-            : '<span class="text-[11px] text-amber-700">Min. 2 data HM</span>';
+          const stdText = r.fcrTarget > 0
+            ? '<span class="text-slate-700">' + formatNumber(r.fcrTarget, 1) + '</span>'
+            : '<span class="text-slate-400">-</span>';
+
+          let devHtml = '<span class="text-slate-400">-</span>';
+          if (r.deviationPct != null) {
+            const sign = r.deviationPct > 0 ? '+' : '';
+            const cls = r.deviationPct > 10 ? 'text-rose-700 font-semibold' : (r.deviationPct > 0 ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-medium');
+            const overLabel = r.overLiters != null && Math.abs(r.overLiters) >= 0.1
+              ? '<div class="text-[10px] ' + (r.overLiters > 0 ? 'text-rose-600' : 'text-emerald-600') + '">' + (r.overLiters > 0 ? '+' : '') + formatNumber(r.overLiters, 1) + ' L</div>'
+              : '';
+            devHtml = '<span class="' + cls + '">' + sign + formatNumber(r.deviationPct, 1) + '%</span>' + overLabel;
+          }
+
+          const badgeHtml = '<span class="inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ' + r.status.cls + '">' + escapeHtml(r.status.label) + '</span>' +
+            (r.hasAnomaly ? '<div class="text-[10px] text-rose-600 mt-0.5">HM mundur / duplikat</div>' : '');
 
           return (
             '<tr class="hover:bg-slate-50">' +
-              '<td class="py-2.5 px-3 font-medium text-slate-900">' + escapeHtml(r.unit) + '</td>' +
+              '<td class="py-2.5 px-3 font-medium text-slate-900">' + escapeHtml(r.unit) + '<div class="text-[10px] font-normal text-slate-400">' + r.count + ' catatan HM</div></td>' +
               '<td class="py-2.5 px-3 text-right tabular-nums text-slate-600 whitespace-nowrap">' + hmRange + '</td>' +
               '<td class="py-2.5 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">' + deltaText + '</td>' +
               '<td class="py-2.5 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">' + literText + '</td>' +
               '<td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">' + effText + '</td>' +
-              '<td class="py-2.5 px-3 text-center whitespace-nowrap">' + statusText + '</td>' +
+              '<td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">' + stdText + '</td>' +
+              '<td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">' + devHtml + '</td>' +
+              '<td class="py-2.5 px-3 text-center whitespace-nowrap">' + badgeHtml + '</td>' +
             '</tr>'
           );
         }).join('');
@@ -3996,8 +4326,7 @@ function doPost(e) {
       if (!canvas || typeof Chart === 'undefined') return;
 
       const anim = state.viewMode === 'mobile' ? false : { duration: 150 };
-      const maxVal = Math.max.apply(null, chartRows.map((r) => r.literPerHm));
-      const palette = ['#0f172a', '#f59e0b', '#e11d48', '#059669', '#3b82f6', '#64748b'];
+      const maxVal = Math.max.apply(null, chartRows.map((r) => Math.max(r.literPerHm, r.fcrTarget || 0)));
 
       unitHmChartInstance = new Chart(canvas, {
         type: 'bar',
@@ -4005,8 +4334,9 @@ function doPost(e) {
         data: {
           labels: chartRows.map((r) => r.unit),
           datasets: [{
+            label: 'FCR Aktual',
             data: chartRows.map((r) => r.literPerHm),
-            backgroundColor: chartRows.map((_, i) => palette[i % palette.length]),
+            backgroundColor: chartRows.map((r) => r.status.color || '#475569'),
             borderRadius: 5,
             maxBarThickness: 24
           }]
@@ -4016,14 +4346,15 @@ function doPost(e) {
           responsive: true,
           maintainAspectRatio: false,
           animation: anim,
-          layout: { padding: { right: 82, left: 0, top: 0, bottom: 0 } },
+          layout: { padding: { right: 92, left: 0, top: 0, bottom: 0 } },
           plugins: {
             legend: { display: false },
             tooltip: {
               callbacks: {
                 label: function (ctx) {
                   const r = chartRows[ctx.dataIndex];
-                  return formatNumber(ctx.parsed.x, 2) + ' L/HM (' + formatNumber(r.literCounted) + ' L / ' + formatNumber(r.deltaHm, 1) + ' HM)';
+                  const stdInfo = r.fcrTarget > 0 ? ' | Standar: ' + formatNumber(r.fcrTarget, 1) + ' L/HM' : '';
+                  return formatNumber(ctx.parsed.x, 2) + ' L/HM (' + formatNumber(r.literCounted) + ' L / ' + formatNumber(r.deltaHm, 1) + ' HM)' + stdInfo;
                 }
               }
             }
@@ -4179,42 +4510,7 @@ function doPost(e) {
     }
 
     function exportProjectUnitCSV() {
-      const allGroups = computeProjectUnitConsumption();
-      const visibleGroups = state.dashboardProjectFilter === 'ALL'
-        ? allGroups
-        : allGroups.filter((g) => g.nama === state.dashboardProjectFilter);
-
-      const rows = [['Proyek', 'Unit_Alat', 'Jumlah_Isi', 'Total_Liter', 'Rata_Rata_Liter', 'Porsi_Persen', 'HM_Terakhir', 'Pengisian_Terakhir'].join(',')];
-      let count = 0;
-
-      visibleGroups.forEach((g) => {
-        g.units.forEach((u) => {
-          rows.push([
-            csvCell(g.nama),
-            csvCell(u.unit),
-            csvCell(u.count),
-            csvCell(Math.round(u.total * 10) / 10),
-            csvCell(Math.round(u.avg * 10) / 10),
-            csvCell(Math.round(u.share * 10) / 10),
-            csvCell(u.lastHm > 0 ? u.lastHm : ''),
-            csvCell(u.lastDate)
-          ].join(','));
-          count++;
-        });
-      });
-
-      if (count === 0) return showToast('Tidak ada data konsumsi alat untuk diekspor.', 'warning');
-
-      const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'SolarTrack_Rekap_Alat_Per_Proyek_' + getTodayISO() + '.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Rekap CSV alat per proyek diunduh (' + count + ' baris).', 'success');
+      return exportExcelReport('dashboard');
     }
 
     function renderRecentActivityTable() {
@@ -4838,33 +5134,543 @@ function doPost(e) {
     }
 
     function exportCSV() {
-      const filtered = getFilteredTransactions();
-      if (filtered.length === 0) return showToast('Tidak ada data untuk diekspor.', 'warning');
+      return exportExcelReport('history');
+    }
 
-      const headers = ['Tanggal', 'Jam', 'Jenis', 'Unit', 'Volume', 'HM_KM', 'Operator', 'Lokasi', 'GPS', 'Keterangan', 'Link_Foto_Pengisian', 'Link_Foto_HM', 'Link_Foto_SuratJalan'];
-      const lines = [headers.join(',')];
-      filtered.forEach((tx) => {
-        const formatFotoCsv = (v) => (/^https?:\/\//i.test(String(v || '')) ? v : (v ? 'FOTO_LOKAL' : ''));
-        lines.push([
-          csvCell(tx.tanggal), csvCell(tx.jam), csvCell(tx.jenis), csvCell(tx.unit),
-          csvCell(tx.volume), csvCell(tx.hm), csvCell(tx.operator), csvCell(tx.lokasi),
-          csvCell(tx.gps), csvCell(tx.keterangan),
-          csvCell(formatFotoCsv(tx.fotoPengisian || tx.foto)),
-          csvCell(formatFotoCsv(tx.fotoHm)),
-          csvCell(formatFotoCsv(tx.fotoSuratJalan))
-        ].join(','));
+    function computeTxFcrAuditMap(txList) {
+      const chronological = txList.slice().sort((a, b) => {
+        const ka = String(a.tanggal || '') + ' ' + String(a.jam || '00:00:00');
+        const kb = String(b.tanggal || '') + ' ' + String(b.jam || '00:00:00');
+        return ka > kb ? 1 : ka < kb ? -1 : (Number(a.hm) || 0) - (Number(b.hm) || 0);
       });
+      const lastByUnit = new Map();
+      const map = new Map();
 
-      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'SolarTrack_Riwayat_' + getTodayISO() + '.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('CSV berhasil diunduh (' + filtered.length + ' baris).', 'success');
+      chronological.forEach((tx) => {
+        if (String(tx.jenis || '').toUpperCase() !== 'KELUAR') return;
+        const unitName = String(tx.unit || '').trim();
+        const hm = Number(tx.hm) || 0;
+        const vol = Number(tx.volume) || 0;
+        if (!unitName || hm <= 0) return;
+
+        const key = unitName.toLowerCase();
+        const target = getUnitFcrTarget(unitName);
+        if (lastByUnit.has(key)) {
+          const prevHm = lastByUnit.get(key);
+          const delta = Math.round((hm - prevHm) * 100) / 100;
+          if (delta <= 0) {
+            map.set(tx, { deltaHm: delta, fcr: null, target: target, status: 'Anomali HM' });
+          } else {
+            const fcr = Math.round((vol / delta) * 100) / 100;
+            const st = evaluateFcrStatus(fcr, target, false);
+            map.set(tx, { deltaHm: delta, fcr: fcr, target: target, status: st.label });
+          }
+        } else {
+          map.set(tx, { deltaHm: null, fcr: null, target: target, status: 'Data Awal HM' });
+        }
+        lastByUnit.set(key, hm);
+      });
+      return map;
+    }
+
+    function applyExcelBorder(cell, colorArgb) {
+      const argb = colorArgb || 'FFCBD5E1';
+      cell.border = {
+        top: { style: 'thin', color: { argb: argb } },
+        left: { style: 'thin', color: { argb: argb } },
+        bottom: { style: 'thin', color: { argb: argb } },
+        right: { style: 'thin', color: { argb: argb } }
+      };
+    }
+
+    function getStatusExcelStyle(label) {
+      const s = String(label || '').toLowerCase();
+      if (s.includes('normal') || s.includes('tersedia')) {
+        return { fill: 'FFECFDF5', font: 'FF047857' };
+      }
+      if (s.includes('waspada') || s.includes('kosong') || s.includes('awal')) {
+        return { fill: 'FFFFFBEB', font: 'FFB45309' };
+      }
+      if (s.includes('boros') || s.includes('anomali') || s.includes('defisit')) {
+        return { fill: 'FFFFF1F2', font: 'FFBE123C' };
+      }
+      return { fill: 'FFF1F5F9', font: 'FF475569' };
+    }
+
+    async function exportExcelReport(source) {
+      if (typeof ExcelJS === 'undefined') {
+        showToast('Library Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 'error');
+        return;
+      }
+
+      const isHistory = source === 'history';
+      const activeProj = isHistory
+        ? ((document.getElementById('historyProjectFilter') || {}).value || 'ALL')
+        : state.dashboardProjectFilter;
+      const dateFrom = isHistory
+        ? ((document.getElementById('historyDateFrom') || {}).value || '')
+        : state.fcrDateFrom;
+      const dateTo = isHistory
+        ? ((document.getElementById('historyDateTo') || {}).value || '')
+        : state.fcrDateTo;
+
+      const txRows = isHistory
+        ? getFilteredTransactions()
+        : getSortedTransactions(
+            state.transactions.filter((tx) => {
+              if (activeProj !== 'ALL' && String(tx.lokasi || '').trim() !== activeProj) return false;
+              const tgl = String(tx.tanggal || '').slice(0, 10);
+              if (dateFrom && tgl < dateFrom) return false;
+              if (dateTo && tgl > dateTo) return false;
+              return true;
+            })
+          );
+
+      if (txRows.length === 0) {
+        return showToast('Tidak ada data transaksi pada periode/filter ini untuk diekspor.', 'warning');
+      }
+
+      try {
+        showToast('Menyiapkan laporan Excel (.xlsx)...', 'info');
+
+        const dates = txRows.map((t) => String(t.tanggal || '').slice(0, 10)).filter(Boolean).sort();
+        const minDate = dateFrom || dates[0] || getTodayISO();
+        const maxDate = dateTo || dates[dates.length - 1] || getTodayISO();
+        const periodLabel = minDate === maxDate ? minDate : (minDate + ' s/d ' + maxDate);
+        const projectLabel = activeProj === 'ALL' ? 'Semua Proyek' : activeProj;
+        const companyLabel = state.companyName || DEFAULT_COMPANY_NAME;
+
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'SolarTrack Pro';
+        wb.created = new Date();
+
+        // Hitung stok per proyek
+        const projStockMap = new Map();
+        txRows.forEach((tx) => {
+          const pName = String(tx.lokasi || 'Tanpa Proyek').trim() || 'Tanpa Proyek';
+          if (!projStockMap.has(pName)) projStockMap.set(pName, { nama: pName, masuk: 0, keluar: 0 });
+          const st = projStockMap.get(pName);
+          const v = Number(tx.volume) || 0;
+          if (String(tx.jenis || '').toUpperCase() === 'MASUK') st.masuk += v;
+          else st.keluar += v;
+        });
+        const projStocks = Array.from(projStockMap.values()).sort((a, b) => a.nama.localeCompare(b.nama));
+
+        // Hitung FCR per alat berdasarkan txRows
+        const fcrMap = new Map();
+        txRows.forEach((tx) => {
+          if (String(tx.jenis || '').toUpperCase() !== 'KELUAR') return;
+          const unitName = String(tx.unit || '').trim();
+          const hm = Number(tx.hm) || 0;
+          const vol = Number(tx.volume) || 0;
+          if (!unitName || hm <= 0) return;
+          if (!fcrMap.has(unitName)) fcrMap.set(unitName, []);
+          fcrMap.get(unitName).push({
+            hm: hm, vol: vol,
+            key: String(tx.tanggal || '') + ' ' + String(tx.jam || '00:00:00')
+          });
+        });
+        const fcrRows = [];
+        fcrMap.forEach((entries, unitName) => {
+          entries.sort((a, b) => (a.key > b.key ? 1 : a.key < b.key ? -1 : a.hm - b.hm));
+          let hasAnomaly = false;
+          let deltaHm = 0;
+          let literCounted = 0;
+          let validPairs = 0;
+          if (entries.length >= 2) {
+            for (let i = 1; i < entries.length; i++) {
+              const step = entries[i].hm - entries[i - 1].hm;
+              if (step <= 0) hasAnomaly = true;
+              else {
+                deltaHm += step;
+                literCounted += entries[i].vol;
+                validPairs++;
+              }
+            }
+          }
+          const target = getUnitFcrTarget(unitName);
+          const actual = validPairs > 0 && deltaHm > 0 ? literCounted / deltaHm : null;
+          const status = evaluateFcrStatus(actual, target, hasAnomaly);
+          fcrRows.push({
+            unit: unitName,
+            deltaHm: Math.round(deltaHm * 100) / 100,
+            literCounted: Math.round(literCounted * 10) / 10,
+            fcrTarget: target,
+            literPerHm: actual,
+            status: status
+          });
+        });
+        fcrRows.sort((a, b) => a.unit.localeCompare(b.unit));
+
+        // ============================================================
+        // SHEET 1: LAPORAN PEMAKAIAN (RINGKAS & SIAP CETAK A4)
+        // ============================================================
+        const ws1 = wb.addWorksheet('Laporan Pemakaian', {
+          views: [{ showGridLines: false }],
+          pageSetup: {
+            paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+            margins: { left: 0.45, right: 0.45, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+          }
+        });
+        ws1.columns = [
+          { width: 5 },  // A: No
+          { width: 30 }, // B: Proyek / Unit
+          { width: 13 }, // C: Masuk / ΔHM
+          { width: 13 }, // D: Keluar / Solar
+          { width: 14 }, // E: Sisa / FCR Aktual
+          { width: 13 }, // F: Standar
+          { width: 14 }, // G: Selisih (L)
+          { width: 16 }  // H: Status
+        ];
+
+        // Kop Sederhana
+        ws1.mergeCells('A1:H1');
+        const cTitle1 = ws1.getCell('A1');
+        cTitle1.value = companyLabel.toUpperCase();
+        cTitle1.font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
+        cTitle1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        cTitle1.alignment = { vertical: 'middle', horizontal: 'center' };
+        ws1.getRow(1).height = 28;
+
+        ws1.mergeCells('A2:H2');
+        const cTitle2 = ws1.getCell('A2');
+        cTitle2.value = 'LAPORAN PEMAKAIAN SOLAR (BBM) — LAMPIRAN PERMINTAAN SOLAR';
+        cTitle2.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
+        cTitle2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
+        cTitle2.alignment = { vertical: 'middle', horizontal: 'center' };
+        ws1.getRow(2).height = 21;
+
+        ws1.addRow([]);
+
+        // Metadata rapi 3 baris
+        const infoRows = [
+          ['Periode', periodLabel, 'Tgl Cetak', getTodayISO()],
+          ['Proyek', projectLabel, 'No. Permintaan', '__________________']
+        ];
+        infoRows.forEach((m) => {
+          const r = ws1.addRow(['', m[0] + '  :  ' + m[1], '', '', '', m[2] + '  :  ' + m[3], '', '']);
+          ws1.mergeCells(r.number, 2, r.number, 5);
+          ws1.mergeCells(r.number, 6, r.number, 8);
+          r.getCell(2).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E293B' } };
+          r.getCell(6).font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
+          r.height = 19;
+        });
+
+        ws1.addRow([]);
+
+        // 1. RINGKASAN STOK SOLAR PER PROYEK (6 kolom rapi, tanpa merge di tengah)
+        const sec1 = ws1.addRow(['1. RINGKASAN STOK SOLAR PER PROYEK']);
+        ws1.mergeCells(sec1.number, 1, sec1.number, 8);
+        sec1.getCell(1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+        sec1.height = 22;
+
+        const hdr1 = ws1.addRow(['No', 'Proyek / Lokasi', 'Masuk (L)', 'Keluar (L)', 'Sisa Stok (L)', 'Status Stok', '', '']);
+        ws1.mergeCells(hdr1.number, 6, hdr1.number, 8);
+        hdr1.height = 23;
+        for (let c = 1; c <= 8; c++) {
+          const cell = hdr1.getCell(c);
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = { vertical: 'middle', horizontal: c === 2 ? 'left' : 'center' };
+          applyExcelBorder(cell, 'FF0F172A');
+        }
+
+        const stStart = hdr1.number + 1;
+        projStocks.forEach((p, idx) => {
+          const rn = stStart + idx;
+          const sisa = p.masuk - p.keluar;
+          const stLabel = sisa < 0 ? 'Defisit / Kritis' : (sisa === 0 ? 'Kosong' : 'Tersedia');
+          const stStyle = getStatusExcelStyle(stLabel);
+          const r = ws1.addRow([
+            idx + 1,
+            p.nama,
+            Math.round(p.masuk * 10) / 10,
+            Math.round(p.keluar * 10) / 10,
+            { formula: 'C' + rn + '-D' + rn },
+            stLabel, '', ''
+          ]);
+          ws1.mergeCells(rn, 6, rn, 8);
+          r.height = 21;
+          for (let c = 1; c <= 8; c++) {
+            const cell = r.getCell(c);
+            cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
+            applyExcelBorder(cell);
+            if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+          }
+          r.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+          r.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
+          [3, 4, 5].forEach((c) => {
+            r.getCell(c).numFmt = '#,##0.0';
+            r.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' };
+          });
+          r.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stStyle.fill } };
+          r.getCell(6).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: stStyle.font } };
+          r.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+
+        const stEnd = stStart + projStocks.length - 1;
+        const tot1 = ws1.addRow([
+          '', 'TOTAL',
+          { formula: 'SUM(C' + stStart + ':C' + stEnd + ')' },
+          { formula: 'SUM(D' + stStart + ':D' + stEnd + ')' },
+          { formula: 'SUM(E' + stStart + ':E' + stEnd + ')' },
+          '', '', ''
+        ]);
+        ws1.mergeCells(tot1.number, 6, tot1.number, 8);
+        tot1.height = 22;
+        for (let c = 1; c <= 8; c++) {
+          const cell = tot1.getCell(c);
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+          applyExcelBorder(cell, 'FF94A3B8');
+        }
+        [3, 4, 5].forEach((c) => {
+          tot1.getCell(c).numFmt = '#,##0.0';
+          tot1.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' };
+        });
+
+        ws1.addRow([]);
+
+        // 2. REKAP KONTROL FCR ALAT BERAT (8 kolom bersih tanpa merge)
+        const sec2 = ws1.addRow(['2. REKAP FCR PEMAKAIAN ALAT (L/HM)']);
+        ws1.mergeCells(sec2.number, 1, sec2.number, 8);
+        sec2.getCell(1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+        sec2.height = 22;
+
+        const hdr2 = ws1.addRow(['No', 'Alat / Unit', 'Total ΔHM', 'Solar (L)', 'FCR Aktual', 'Standar', 'Selisih (L)', 'Status']);
+        hdr2.height = 24;
+        for (let c = 1; c <= 8; c++) {
+          const cell = hdr2.getCell(c);
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = { vertical: 'middle', horizontal: c === 2 ? 'left' : 'center', wrapText: true };
+          applyExcelBorder(cell, 'FF0F172A');
+        }
+
+        if (fcrRows.length === 0) {
+          const emptyR = ws1.addRow(['', 'Belum ada data HM yang cukup pada periode ini.', '', '', '', '', '', '']);
+          ws1.mergeCells(emptyR.number, 2, emptyR.number, 8);
+          emptyR.height = 22;
+          applyExcelBorder(emptyR.getCell(1));
+          applyExcelBorder(emptyR.getCell(2));
+        } else {
+          const fStart = hdr2.number + 1;
+          fcrRows.forEach((f, idx) => {
+            const rn = fStart + idx;
+            const stStyle = getStatusExcelStyle(f.status.label);
+            const r = ws1.addRow([
+              idx + 1,
+              f.unit,
+              f.deltaHm > 0 ? f.deltaHm : '',
+              f.literCounted > 0 ? f.literCounted : '',
+              f.deltaHm > 0 ? { formula: 'IFERROR(D' + rn + '/C' + rn + ',0)' } : '',
+              f.fcrTarget > 0 ? f.fcrTarget : '',
+              (f.deltaHm > 0 && f.fcrTarget > 0) ? { formula: 'IFERROR((E' + rn + '-F' + rn + ')*C' + rn + ',0)' } : '',
+              f.status.label
+            ]);
+            r.height = 21;
+            for (let c = 1; c <= 8; c++) {
+              const cell = r.getCell(c);
+              cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
+              applyExcelBorder(cell);
+              if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+            }
+            r.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+            r.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
+            [3, 4].forEach((c) => { r.getCell(c).numFmt = '#,##0.0'; r.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' }; });
+            [5, 6].forEach((c) => { r.getCell(c).numFmt = '#,##0.00'; r.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' }; });
+            r.getCell(7).numFmt = '+#,##0.0;-#,##0.0;0.0'; r.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+            r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stStyle.fill } };
+            r.getCell(8).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: stStyle.font } };
+            r.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
+          });
+
+          const fEnd = fStart + fcrRows.length - 1;
+          const tot2 = ws1.addRow([
+            '', 'TOTAL / RATA-RATA',
+            { formula: 'SUM(C' + fStart + ':C' + fEnd + ')' },
+            { formula: 'SUM(D' + fStart + ':D' + fEnd + ')' },
+            { formula: 'IFERROR(D' + (fEnd + 1) + '/C' + (fEnd + 1) + ',0)' },
+            '',
+            { formula: 'SUM(G' + fStart + ':G' + fEnd + ')' },
+            ''
+          ]);
+          tot2.height = 22;
+          for (let c = 1; c <= 8; c++) {
+            const cell = tot2.getCell(c);
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+            applyExcelBorder(cell, 'FF94A3B8');
+          }
+          [3, 4].forEach((c) => { tot2.getCell(c).numFmt = '#,##0.0'; tot2.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' }; });
+          tot2.getCell(5).numFmt = '#,##0.00'; tot2.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+          tot2.getCell(7).numFmt = '+#,##0.0;-#,##0.0;0.0'; tot2.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+        }
+
+        const noteRow = ws1.addRow(['Catatan: Selisih (+) = boros di atas standar, Selisih (-) = hemat di bawah standar.']);
+        ws1.mergeCells(noteRow.number, 1, noteRow.number, 8);
+        noteRow.getCell(1).font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF64748B' } };
+        noteRow.height = 17;
+
+        ws1.addRow([]);
+        ws1.addRow([]);
+
+        // Blok Tanda Tangan Rapi
+        const sigHdr = ws1.addRow(['', 'Dibuat Oleh,', '', 'Diperiksa Oleh,', '', '', 'Disetujui Oleh,', '']);
+        ws1.mergeCells(sigHdr.number, 4, sigHdr.number, 5);
+        ws1.mergeCells(sigHdr.number, 7, sigHdr.number, 8);
+        [2, 4, 7].forEach((c) => {
+          sigHdr.getCell(c).font = { name: 'Calibri', size: 10, bold: true };
+          sigHdr.getCell(c).alignment = { horizontal: 'center' };
+        });
+
+        ws1.addRow([]);
+        ws1.addRow([]);
+        ws1.addRow([]);
+
+        const sigLine = ws1.addRow(['', '( ____________________ )', '', '( ____________________ )', '', '', '( ____________________ )', '']);
+        ws1.mergeCells(sigLine.number, 4, sigLine.number, 5);
+        ws1.mergeCells(sigLine.number, 7, sigLine.number, 8);
+        [2, 4, 7].forEach((c) => {
+          sigLine.getCell(c).font = { name: 'Calibri', size: 10 };
+          sigLine.getCell(c).alignment = { horizontal: 'center' };
+        });
+
+        const sigRole = ws1.addRow(['', 'Admin Solar', '', 'Site Manager', '', '', 'Project Manager', '']);
+        ws1.mergeCells(sigRole.number, 4, sigRole.number, 5);
+        ws1.mergeCells(sigRole.number, 7, sigRole.number, 8);
+        [2, 4, 7].forEach((c) => {
+          sigRole.getCell(c).font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF475569' } };
+          sigRole.getCell(c).alignment = { horizontal: 'center' };
+        });
+
+        // ============================================================
+        // SHEET 2: RINCIAN TRANSAKSI (10 KOLOM RAPI, MUDAH DIBACA)
+        // ============================================================
+        const ws2 = wb.addWorksheet('Rincian Transaksi', {
+          pageSetup: {
+            paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+            margins: { left: 0.35, right: 0.35, top: 0.4, bottom: 0.4 }
+          }
+        });
+        ws2.columns = [
+          { width: 5 },  // A: No
+          { width: 12 }, // B: Tanggal
+          { width: 10 }, // C: Jenis
+          { width: 26 }, // D: Unit / Supplier
+          { width: 13 }, // E: Volume (L)
+          { width: 11 }, // F: HM
+          { width: 17 }, // G: Operator
+          { width: 22 }, // H: Proyek
+          { width: 24 }, // I: Keterangan
+          { width: 13 }  // J: Bukti Foto
+        ];
+
+        ws2.mergeCells('A1:J1');
+        const ws2Title = ws2.getCell('A1');
+        ws2Title.value = 'RINCIAN TRANSAKSI SOLAR — ' + companyLabel.toUpperCase();
+        ws2Title.font = { name: 'Calibri', size: 12.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        ws2Title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        ws2Title.alignment = { vertical: 'middle', horizontal: 'center' };
+        ws2.getRow(1).height = 24;
+
+        ws2.mergeCells('A2:J2');
+        ws2.getCell('A2').value = 'Periode: ' + periodLabel + '   |   Proyek: ' + projectLabel + '   |   Jumlah Data: ' + txRows.length;
+        ws2.getCell('A2').alignment = { vertical: 'middle', horizontal: 'center' };
+        ws2.getCell('A2').font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+        ws2.getRow(2).height = 18;
+
+        const dHdr = ws2.addRow(['No', 'Tanggal', 'Jenis', 'Unit / Supplier', 'Volume (L)', 'HM / KM', 'Operator', 'Proyek / Lokasi', 'Keterangan', 'Bukti Foto']);
+        dHdr.height = 24;
+        for (let c = 1; c <= 10; c++) {
+          const cell = dHdr.getCell(c);
+          cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = { vertical: 'middle', horizontal: (c === 4 || c === 8 || c === 9) ? 'left' : 'center' };
+          applyExcelBorder(cell, 'FF0F172A');
+        }
+
+        const dStart = 4;
+        txRows.forEach((tx, idx) => {
+          const jenis = String(tx.jenis || 'KELUAR').toUpperCase();
+          const fotoUrl = String(tx.fotoPengisian || tx.foto || '');
+          const fotoCell = /^https?:\/\//i.test(fotoUrl)
+            ? { text: 'Lihat Foto', hyperlink: fotoUrl }
+            : (fotoUrl ? 'Foto Lokal' : '-');
+
+          const r = ws2.addRow([
+            idx + 1,
+            String(tx.tanggal || '').slice(0, 10),
+            jenis,
+            String(tx.unit || ''),
+            Number(tx.volume) || 0,
+            Number(tx.hm) > 0 ? Number(tx.hm) : '',
+            String(tx.operator || ''),
+            String(tx.lokasi || ''),
+            String(tx.keterangan || ''),
+            fotoCell
+          ]);
+          r.height = 20;
+          for (let c = 1; c <= 10; c++) {
+            const cell = r.getCell(c);
+            cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' } };
+            applyExcelBorder(cell);
+            if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+          }
+          r.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+          r.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+          r.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+          r.getCell(3).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: jenis === 'MASUK' ? 'FF047857' : 'FFBE123C' } };
+          r.getCell(5).numFmt = '#,##0.0';
+          r.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+          r.getCell(6).numFmt = '#,##0.0';
+          r.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
+          r.getCell(10).alignment = { horizontal: 'center', vertical: 'middle' };
+          if (typeof fotoCell === 'object' && fotoCell.hyperlink) {
+            r.getCell(10).font = { name: 'Calibri', size: 9.5, color: { argb: 'FF2563EB' }, underline: true };
+          }
+        });
+
+        const dEnd = dStart + txRows.length - 1;
+        const tMasuk = ws2.addRow(['', 'TOTAL SOLAR MASUK', '', '', { formula: 'SUMIF(C' + dStart + ':C' + dEnd + ',"MASUK",E' + dStart + ':E' + dEnd + ')' }]);
+        ws2.mergeCells(tMasuk.number, 2, tMasuk.number, 4);
+        const tKeluar = ws2.addRow(['', 'TOTAL SOLAR KELUAR', '', '', { formula: 'SUMIF(C' + dStart + ':C' + dEnd + ',"KELUAR",E' + dStart + ':E' + dEnd + ')' }]);
+        ws2.mergeCells(tKeluar.number, 2, tKeluar.number, 4);
+        const tSisa = ws2.addRow(['', 'SISA (MASUK - KELUAR)', '', '', { formula: 'E' + tMasuk.number + '-E' + tKeluar.number }]);
+        ws2.mergeCells(tSisa.number, 2, tSisa.number, 4);
+
+        [tMasuk, tKeluar, tSisa].forEach((tr, i) => {
+          tr.height = 20;
+          for (let c = 1; c <= 5; c++) {
+            const cell = tr.getCell(c);
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: i === 0 ? 'FF047857' : (i === 1 ? 'FFBE123C' : 'FF0F172A') } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+            applyExcelBorder(cell, 'FF94A3B8');
+          }
+          tr.getCell(5).numFmt = '#,##0.0';
+          tr.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+        });
+
+        ws2.autoFilter = 'A3:J3';
+        ws2.views = [{ state: 'frozen', ySplit: 3 }];
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const safeProj = projectLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'Semua';
+        a.download = 'Laporan_Solar_' + safeProj + '_' + getTodayISO() + '.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        showToast('Laporan Excel (.xlsx) berhasil diunduh (2 sheet, ' + txRows.length + ' transaksi).', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Gagal membuat file Excel: ' + (err && err.message ? err.message : 'terjadi kesalahan.'), 'error');
+      }
     }
 
     // -------------------------------------------------------
@@ -4936,6 +5742,10 @@ function doPost(e) {
                           '<label for="editUnitTahun_' + idx + '" class="block text-[10px] font-semibold text-slate-600 mb-0.5">Tahun</label>' +
                           '<input id="editUnitTahun_' + idx + '" type="text" inputmode="numeric" maxlength="4" value="' + escapeHtml(u.tahun) + '" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />' +
                         '</div>' +
+                        '<div class="sm:col-span-2">' +
+                          '<label for="editUnitFcr_' + idx + '" class="block text-[10px] font-semibold text-slate-600 mb-0.5">Standar FCR (L/HM)</label>' +
+                          '<input id="editUnitFcr_' + idx + '" type="number" step="0.1" min="0" inputmode="decimal" value="' + escapeHtml(u.fcrTarget > 0 ? String(u.fcrTarget) : '') + '" placeholder="Contoh: 18.0" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />' +
+                        '</div>' +
                       '</div>' +
                       '<div class="flex items-center gap-2 justify-end">' +
                         '<button type="button" onclick="cancelEditUnit()" class="h-8 px-3 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-medium whitespace-nowrap">Batal</button>' +
@@ -4949,6 +5759,7 @@ function doPost(e) {
               if (u.merk) metaParts.push('Merk: ' + u.merk);
               if (u.ket) metaParts.push('Ket: ' + u.ket);
               if (u.tahun) metaParts.push('Tahun: ' + u.tahun);
+              if (u.fcrTarget > 0) metaParts.push('Standar FCR: ' + formatNumber(u.fcrTarget, 1) + ' L/HM');
               const metaText = metaParts.length > 0 ? metaParts.join(' · ') : 'Belum ada detail tambahan';
               return (
                 '<li class="flex items-start justify-between gap-2 px-3.5 py-2.5 bg-white">' +
@@ -5025,8 +5836,10 @@ function doPost(e) {
       const merkVal = ((document.getElementById('editUnitMerk_' + idx) || {}).value || '').trim();
       const ketVal = ((document.getElementById('editUnitKet_' + idx) || {}).value || '').trim();
       const tahunVal = ((document.getElementById('editUnitTahun_' + idx) || {}).value || '').trim();
+      const fcrRaw = parseFloat((document.getElementById('editUnitFcr_' + idx) || {}).value || '');
+      const fcrVal = Number.isFinite(fcrRaw) && fcrRaw > 0 ? Math.round(fcrRaw * 100) / 100 : 0;
       if (!typeVal) return showToast('Type alat berat tidak boleh kosong.', 'warning');
-      const nextUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal };
+      const nextUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal, fcrTarget: fcrVal };
       const nextLabel = getUnitLabel(nextUnit).toLowerCase();
       if (state.units.some((u, i) => i !== idx && getUnitLabel(u).toLowerCase() === nextLabel)) {
         return showToast('Unit dengan data yang sama sudah ada.', 'warning');
@@ -5037,6 +5850,7 @@ function doPost(e) {
       state.editingUnitIdx = -1;
       renderMasterData();
       populateDropdowns();
+      if (state.isAdmin) renderUnitHmConsumption();
       showToast('Unit alat berat diperbarui' + (state.apiUrl ? ' & disinkronkan.' : '.'), 'success');
     }
 
@@ -5076,12 +5890,15 @@ function doPost(e) {
       const merkEl = document.getElementById('newUnitMerk');
       const ketEl = document.getElementById('newUnitKet');
       const tahunEl = document.getElementById('newUnitTahun');
+      const fcrEl = document.getElementById('newUnitFcr');
       const typeVal = (typeEl ? typeEl.value : '').trim();
       const merkVal = (merkEl ? merkEl.value : '').trim();
       const ketVal = (ketEl ? ketEl.value : '').trim();
       const tahunVal = (tahunEl ? tahunEl.value : '').trim();
+      const fcrRaw = parseFloat((fcrEl ? fcrEl.value : '') || '');
+      const fcrVal = Number.isFinite(fcrRaw) && fcrRaw > 0 ? Math.round(fcrRaw * 100) / 100 : 0;
       if (!typeVal) return showToast('Type alat berat wajib diisi.', 'warning');
-      const newUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal };
+      const newUnit = { type: typeVal, merk: merkVal, ket: ketVal, tahun: tahunVal, fcrTarget: fcrVal };
       const newLabel = getUnitLabel(newUnit);
       if (state.units.some((u) => getUnitLabel(u).toLowerCase() === newLabel.toLowerCase())) {
         return showToast('Unit sudah ada.', 'warning');
@@ -5093,8 +5910,10 @@ function doPost(e) {
       if (merkEl) merkEl.value = '';
       if (ketEl) ketEl.value = '';
       if (tahunEl) tahunEl.value = '';
+      if (fcrEl) fcrEl.value = '';
       renderMasterData();
       populateDropdowns();
+      if (state.isAdmin) renderUnitHmConsumption();
       showToast('Unit "' + newLabel + '" ditambahkan' + (state.apiUrl ? ' & disinkronkan.' : '.'), 'success');
     }
 
